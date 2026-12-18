@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+ function gmail(){return request.auth != null && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com' && request.auth.token.email.matches('.*@gmail[.]com$');}
+ function admin(){return gmail() && request.auth.token.email == 'yotice3105@gmail.com';}
+ function employee(){return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password' && request.auth.token.employee == true && request.auth.token.employeeId is string && request.auth.token.employeeId.matches('[0-9]{9}') && request.auth.token.email == request.auth.token.employeeId + '@employees.ats.invalid';}
+ function learner(){return gmail() || employee();}
+ function own(id){return learner() && request.auth.uid == id;}
+ match /users/{id}{allow read: if admin() || own(id); allow create,update: if admin() || (own(id) && request.resource.data.role == 'student' && request.resource.data.email == request.auth.token.email); allow delete: if admin();}
+ match /courses/{id}{allow read: if learner(); allow write: if admin();}
+ match /progress/{id}{allow read,write: if admin() || own(id);}
+ match /results/{id}{allow read: if admin() || own(id); allow write: if admin();}
+ match /{document=**}{allow read,write: if false;}
+ }
+}
