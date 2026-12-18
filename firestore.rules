@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+ function isGmail() {
+ return request.auth != null && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com' && request.auth.token.email.matches('.*@gmail[.]com$');
+ }
+ function isAdmin() { return isGmail() && request.auth.token.email == 'yotice3105@gmail.com'; }
+ function anon() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+ function session() { return get(/databases/$(database)/documents/employeeSessions/$(request.auth.uid)).data.employeeId; }
+ function active(id) { return id is string && id.matches('[0-9]{9}') && get(/databases/$(database)/documents/employeeAllowlist/$(id)).data.active == true; }
+ function employee() { return anon() && active(session()); }
+ function employeeOwn(id) { return employee() && id == 'employee_' + session(); }
+ match /employeeAllowlist/{id} {
+ allow get: if isAdmin() || (employee() && session() == id);
+ allow list, write: if isAdmin();
+ }
+ match /employeeSessions/{uid} {
+ allow get: if isAdmin() || (anon() && request.auth.uid == uid);
+ allow create: if anon() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['employeeId']) && active(request.resource.data.employeeId);
+ allow update, delete: if isAdmin();
+ }
+ match /users/{userId} {
+ allow read: if isAdmin() || (isGmail() && request.auth.uid == userId) || employeeOwn(userId);
+ allow create, update: if isAdmin() || (isGmail() && request.auth.uid == userId && request.resource.data.role == 'student' && request.resource.data.email == request.auth.token.email) || (employeeOwn(userId) && request.resource.data.role == 'student' && request.resource.data.email == session() + '@employees.ats.invalid' && request.resource.data.name == get(/databases/$(database)/documents/employeeAllowlist/$(session())).data.name);
+ allow delete: if isAdmin();
+ }
+ match /courses/{courseId} { allow read: if isGmail() || employee(); allow write: if isAdmin(); }
+ match /progress/{userId} {
+ allow read: if isAdmin() || (isGmail() && request.auth.uid == userId) || employeeOwn(userId);
+ allow write: if isAdmin() || (isGmail() && request.auth.uid == userId);
+ allow create, update: if employeeOwn(userId) && request.resource.data.email == session() + '@employees.ats.invalid' && request.resource.data.name == get(/databases/$(database)/documents/employeeAllowlist/$(session())).data.name;
+ }
+ match /results/{userId} { allow read: if isAdmin() || (isGmail() && request.auth.uid == userId) || employeeOwn(userId); allow write: if isAdmin(); }
+ match /{document=**} { allow read, write: if false; }
+ }
+}
